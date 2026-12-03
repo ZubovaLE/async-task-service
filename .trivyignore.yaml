@@ -1,0 +1,12 @@
+vulnerabilities:
+  - id: CVE-2026-47884
+    purls:
+      - "pkg:maven/org.springframework/spring-webmvc@6.2.19"
+    expired_at: 2027-01-03
+    statement: "The application does not use XsltView or wildcard mappings that render views."
+
+  - id: CVE-2026-47890
+    purls:
+      - "pkg:maven/org.springframework/spring-webmvc@6.2.19"
+    expired_at: 2027-01-03
+    statement: "The application does not stream view fragments through Server-Sent Events."
