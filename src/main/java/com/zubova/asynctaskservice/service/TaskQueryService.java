@@ -39,7 +39,11 @@ public class TaskQueryService {
                 task.getResult(),
                 task.getCreatedAt(),
                 task.getStartedAt(),
-                task.getFinishedAt()
+                task.getFinishedAt(),
+                task.getAttempts(),
+                task.getMaxAttempts(),
+                task.getLeaseUntil(),
+                task.getNextRetryAt()
         );
     }
 

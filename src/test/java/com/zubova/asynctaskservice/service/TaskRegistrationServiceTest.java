@@ -20,6 +20,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -27,7 +28,7 @@ import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@DataJpaTest
+@DataJpaTest(properties = "task.processing.max-attempts=4")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers
 @Import(TaskRegistrationService.class)
@@ -62,12 +63,17 @@ class TaskRegistrationServiceTest {
         taskRegistrationService.register(new TaskRequestDTO(eventId, "task", 1000L));
 
         Task task = taskRepository.findByEventId(eventId).orElseThrow();
+
         assertAll(
                 () -> assertEquals(eventId, task.getEventId()),
                 () -> assertEquals(TaskStatus.NEW, task.getStatus()),
                 () -> assertEquals("task", task.getName()),
                 () -> assertEquals(1000L, task.getDuration()),
                 () -> assertEquals(0, task.getProgress()),
+                () -> assertEquals(0, task.getAttempts()),
+                () -> assertEquals(4, task.getMaxAttempts()),
+                () -> assertNull(task.getLeaseUntil()),
+                () -> assertNull(task.getNextRetryAt()),
                 () -> assertEquals(1L, taskRepository.count())
         );
     }
@@ -81,6 +87,31 @@ class TaskRegistrationServiceTest {
         taskRegistrationService.register(request);
 
         assertEquals(1L, taskRepository.count());
+    }
+
+    @Test
+    void register_whenDuplicateEventArrivesAfterAttempt_shouldPreserveRetryState() {
+        TaskRequestDTO request = new TaskRequestDTO(UUID.randomUUID(), "task", 1000L);
+        taskRegistrationService.register(request);
+
+        Task task = taskRepository.findByEventId(request.eventId()).orElseThrow();
+        Instant nextRetryAt = Instant.parse("2030-01-01T10:00:00Z");
+        task.setAttempts(1);
+        task.setNextRetryAt(nextRetryAt);
+        taskRepository.save(task);
+
+        taskRegistrationService.register(request);
+
+        Task savedTask = taskRepository.findByEventId(request.eventId()).orElseThrow();
+
+        assertAll(
+                () -> assertEquals(task.getId(), savedTask.getId()),
+                () -> assertEquals(TaskStatus.NEW, savedTask.getStatus()),
+                () -> assertEquals(1, savedTask.getAttempts()),
+                () -> assertEquals(4, savedTask.getMaxAttempts()),
+                () -> assertEquals(nextRetryAt, savedTask.getNextRetryAt()),
+                () -> assertEquals(1L, taskRepository.count())
+        );
     }
 
     @Test
@@ -110,6 +141,7 @@ class TaskRegistrationServiceTest {
         );
 
         Task savedTask = taskRepository.findByEventId(eventId).orElseThrow();
+
         assertAll(
                 () -> assertEquals(name, savedTask.getName()),
                 () -> assertEquals(duration, savedTask.getDuration()),
@@ -131,6 +163,7 @@ class TaskRegistrationServiceTest {
         );
 
         Task savedTask = taskRepository.findByEventId(eventId).orElseThrow();
+
         assertAll(
                 () -> assertEquals(name, savedTask.getName()),
                 () -> assertEquals(duration, savedTask.getDuration()),

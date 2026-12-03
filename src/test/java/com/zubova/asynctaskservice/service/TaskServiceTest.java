@@ -21,7 +21,7 @@ import static org.mockito.Mockito.*;
 class TaskServiceTest {
 
     @Mock
-    private TaskExecutionService taskExecutionService;
+    private TaskClaimService taskClaimService;
 
     @Mock
     private TaskStatusService taskStatusService;
@@ -41,13 +41,13 @@ class TaskServiceTest {
     void processTask_whenNoTasksExist_shouldNotExecuteTasks() throws InterruptedException {
         initializeTaskService(1);
 
-        when(taskExecutionService.claimNextTask()).thenReturn(Optional.empty());
+        when(taskClaimService.claimNextTask()).thenReturn(Optional.empty());
 
         taskService.processTask();
         taskExecutor.shutdown();
         assertTrue(taskExecutor.awaitTermination(5, TimeUnit.SECONDS));
 
-        verify(taskExecutionService).claimNextTask();
+        verify(taskClaimService).claimNextTask();
         verifyNoInteractions(taskStatusService);
     }
 
@@ -58,7 +58,7 @@ class TaskServiceTest {
         TaskRun first = new TaskRun(1L, UUID.randomUUID(), 1000L);
         TaskRun second = new TaskRun(2L, UUID.randomUUID(), 1000L);
 
-        when(taskExecutionService.claimNextTask())
+        when(taskClaimService.claimNextTask())
                 .thenReturn(Optional.of(first))
                 .thenReturn(Optional.of(second))
                 .thenReturn(Optional.empty());
@@ -67,14 +67,14 @@ class TaskServiceTest {
         taskExecutor.shutdown();
         assertTrue(taskExecutor.awaitTermination(5, TimeUnit.SECONDS));
 
-        InOrder inOrder = inOrder(taskExecutionService, taskStatusService);
-        inOrder.verify(taskExecutionService).claimNextTask();
+        InOrder inOrder = inOrder(taskClaimService, taskStatusService);
+        inOrder.verify(taskClaimService).claimNextTask();
         inOrder.verify(taskStatusService).executeTask(first);
-        inOrder.verify(taskExecutionService).claimNextTask();
+        inOrder.verify(taskClaimService).claimNextTask();
         inOrder.verify(taskStatusService).executeTask(second);
-        inOrder.verify(taskExecutionService).claimNextTask();
+        inOrder.verify(taskClaimService).claimNextTask();
 
-        verifyNoMoreInteractions(taskExecutionService, taskStatusService);
+        verifyNoMoreInteractions(taskClaimService, taskStatusService);
     }
 
     @Test
@@ -88,7 +88,7 @@ class TaskServiceTest {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch completed = new CountDownLatch(2);
 
-        when(taskExecutionService.claimNextTask())
+        when(taskClaimService.claimNextTask())
                 .thenReturn(Optional.of(first))
                 .thenReturn(Optional.of(second))
                 .thenReturn(Optional.empty());
@@ -105,7 +105,7 @@ class TaskServiceTest {
             assertTrue(started.await(5, TimeUnit.SECONDS));
             taskService.processTask();
 
-            verify(taskExecutionService, times(2)).claimNextTask();
+            verify(taskClaimService, times(2)).claimNextTask();
             verify(taskStatusService).executeTask(first);
             verify(taskStatusService).executeTask(second);
             assertTrue(taskExecutor.getQueue().isEmpty());
@@ -128,7 +128,7 @@ class TaskServiceTest {
         CountDownLatch release = new CountDownLatch(1);
         CountDownLatch completed = new CountDownLatch(1);
 
-        when(taskExecutionService.claimNextTask())
+        when(taskClaimService.claimNextTask())
                 .thenReturn(Optional.of(run))
                 .thenReturn(Optional.empty());
 
@@ -166,14 +166,14 @@ class TaskServiceTest {
                 () -> assertEquals(0L, completed.getCount()),
                 () -> assertTrue(taskExecutor.isTerminated())
         );
-        verify(taskExecutionService).claimNextTask();
+        verify(taskClaimService).claimNextTask();
         verify(taskStatusService).executeTask(run);
-        verifyNoMoreInteractions(taskExecutionService, taskStatusService);
+        verifyNoMoreInteractions(taskClaimService, taskStatusService);
     }
 
     private void initializeTaskService(int poolSize) {
         taskExecutor = new WorkerConfig().taskExecutor(poolSize);
-        taskService = new TaskService(taskExecutor, taskExecutionService, taskStatusService);
+        taskService = new TaskService(taskExecutor, taskClaimService, taskStatusService);
     }
 
 }

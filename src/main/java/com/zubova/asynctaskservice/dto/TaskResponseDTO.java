@@ -17,6 +17,14 @@ public record TaskResponseDTO(
         String result,
         Instant createdAt,
         Instant startedAt,
-        Instant finishedAt
+        Instant finishedAt,
+        @Schema(description = "Количество начатых попыток выполнения")
+        int attempts,
+        @Schema(description = "Максимальное количество попыток, включая первую")
+        int maxAttempts,
+        @Schema(description = "Срок действия права текущего воркера на выполнение задачи")
+        Instant leaseUntil,
+        @Schema(description = "Время, начиная с которого разрешена следующая попытка")
+        Instant nextRetryAt
 ) {
 }

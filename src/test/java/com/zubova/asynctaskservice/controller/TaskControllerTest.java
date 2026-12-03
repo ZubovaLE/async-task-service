@@ -18,6 +18,7 @@ import org.springframework.transaction.CannotCreateTransactionException;
 import java.time.Instant;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -50,7 +51,11 @@ class TaskControllerTest {
                 .andExpect(jsonPath("$.result").value(response.result()))
                 .andExpect(jsonPath("$.createdAt").value(response.createdAt().toString()))
                 .andExpect(jsonPath("$.startedAt").value(response.startedAt().toString()))
-                .andExpect(jsonPath("$.finishedAt").value(response.finishedAt().toString()));
+                .andExpect(jsonPath("$.finishedAt").value(response.finishedAt().toString()))
+                .andExpect(jsonPath("$.attempts").value(response.attempts()))
+                .andExpect(jsonPath("$.maxAttempts").value(response.maxAttempts()))
+                .andExpect(jsonPath("$.leaseUntil").value(nullValue()))
+                .andExpect(jsonPath("$.nextRetryAt").value(nullValue()));
 
         verify(taskQueryService).findById(response.id());
     }
@@ -177,7 +182,11 @@ class TaskControllerTest {
                 "Задача выполнена успешно",
                 Instant.parse("2026-01-01T10:00:00Z"),
                 Instant.parse("2026-01-01T10:00:01Z"),
-                Instant.parse("2026-01-01T10:00:02Z")
+                Instant.parse("2026-01-01T10:00:02Z"),
+                1,
+                5,
+                null,
+                null
         );
     }
 

@@ -1,0 +1,23 @@
+package com.zubova.asynctaskservice.service;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+@Slf4j
+@RequiredArgsConstructor
+public class TaskRecoveryScheduler {
+
+    private final TaskRecoveryService taskRecoveryService;
+
+    @Scheduled(fixedDelayString = "${task.processing.recovery-interval-ms:5000}")
+    public void recover() {
+        int recoveredCount = taskRecoveryService.recover();
+        if (recoveredCount > 0) {
+            log.info("Восстановлено просроченных задач: {}", recoveredCount);
+        }
+    }
+
+}

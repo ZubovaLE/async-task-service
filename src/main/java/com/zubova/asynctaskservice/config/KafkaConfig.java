@@ -12,6 +12,7 @@ import org.apache.kafka.common.serialization.Serializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.hibernate.exception.JDBCConnectionException;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -87,7 +88,7 @@ public class KafkaConfig {
 
     @Bean
     public CommonErrorHandler kafkaErrorHandler(KafkaTemplate<String, Object> dltKafkaTemplate,
-                                                ThreadPoolTaskScheduler kafkaRetryScheduler) {
+                                                @Qualifier("kafkaRetryScheduler") ThreadPoolTaskScheduler kafkaRetryScheduler) {
         DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(
                 dltKafkaTemplate,
                 (record, exception) -> new TopicPartition(record.topic() + ".DLT", record.partition())

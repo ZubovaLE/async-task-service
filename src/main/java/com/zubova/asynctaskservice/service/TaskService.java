@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
 public class TaskService {
 
     private final ThreadPoolExecutor taskExecutor;
-    private final TaskExecutionService taskExecutionService;
+    private final TaskClaimService taskClaimService;
     private final TaskStatusService taskStatusService;
     private volatile boolean stopping;
 
@@ -63,7 +63,7 @@ public class TaskService {
     private void runWorker() {
         try {
             while (!stopping && !Thread.currentThread().isInterrupted()) {
-                Optional<TaskRun> run = taskExecutionService.claimNextTask();
+                Optional<TaskRun> run = taskClaimService.claimNextTask();
                 if (run.isEmpty()) {
                     return;
                 }

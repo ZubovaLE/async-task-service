@@ -26,3 +26,11 @@ worker:
   pool:
     size: ${WORKER_POOL_SIZE:4}
   poll-delay-ms: 1000
+
+task:
+  processing:
+    max-attempts: ${TASK_MAX_ATTEMPTS:5}
+    lease-duration-ms: 30000
+    heartbeat-interval-ms: 5000
+    retry-delay-ms: 10000
+    recovery-interval-ms: 5000

@@ -57,6 +57,7 @@ class TaskQueryServiceTest {
         Task task = createTask();
         task.setStatus(TaskStatus.COMPLETED);
         task.setProgress(100);
+        task.setAttempts(1);
         task.setResult("Задача выполнена успешно");
         task.setExecutionId(UUID.randomUUID());
         task.setStartedAt(task.getCreatedAt().plusSeconds(1));
@@ -77,7 +78,11 @@ class TaskQueryServiceTest {
                         savedTask.getResult(),
                         savedTask.getCreatedAt(),
                         savedTask.getStartedAt(),
-                        savedTask.getFinishedAt()
+                        savedTask.getFinishedAt(),
+                        1,
+                        5,
+                        null,
+                        null
                 ),
                 response
         );
@@ -85,7 +90,10 @@ class TaskQueryServiceTest {
 
     @Test
     void findByEventId_whenTaskExists_shouldReturnTaskResponse() {
-        Task task = taskRepository.save(createTask());
+        Task task = createTask();
+        task.setAttempts(1);
+        task.setNextRetryAt(Instant.parse("2030-01-01T10:00:00Z"));
+        task = taskRepository.save(task);
 
         TaskResponseDTO response = taskQueryService.findByEventId(task.getEventId());
 
@@ -100,9 +108,34 @@ class TaskQueryServiceTest {
                         null,
                         task.getCreatedAt(),
                         null,
-                        null
+                        null,
+                        1,
+                        5,
+                        null,
+                        Instant.parse("2030-01-01T10:00:00Z")
                 ),
                 response
+        );
+    }
+
+    @Test
+    void findById_whenTaskIsRunning_shouldReturnLease() {
+        Task task = createTask();
+        task.setStatus(TaskStatus.IN_PROGRESS);
+        task.setExecutionId(UUID.randomUUID());
+        task.setAttempts(2);
+        task.setStartedAt(task.getCreatedAt().plusSeconds(1));
+        task.setLeaseUntil(task.getStartedAt().plusSeconds(30));
+        Task savedTask = taskRepository.save(task);
+
+        TaskResponseDTO response = taskQueryService.findById(savedTask.getId());
+
+        assertAll(
+                () -> assertEquals(TaskStatus.IN_PROGRESS, response.status()),
+                () -> assertEquals(2, response.attempts()),
+                () -> assertEquals(5, response.maxAttempts()),
+                () -> assertEquals(savedTask.getLeaseUntil(), response.leaseUntil()),
+                () -> assertNull(response.nextRetryAt())
         );
     }
 
@@ -135,6 +168,7 @@ class TaskQueryServiceTest {
         task.setEventId(UUID.randomUUID());
         task.setName("task");
         task.setDuration(1000L);
+        task.setMaxAttempts(5);
         task.setCreatedAt(Instant.parse("2026-01-01T10:00:00Z"));
         return task;
     }
