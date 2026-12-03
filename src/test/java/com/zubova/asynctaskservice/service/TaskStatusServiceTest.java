@@ -2,10 +2,12 @@ package com.zubova.asynctaskservice.service;
 
 import com.zubova.asynctaskservice.model.TaskRun;
 import com.zubova.asynctaskservice.model.TaskStatus;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -24,19 +26,11 @@ class TaskStatusServiceTest {
     @Mock
     private TaskUpdateService taskUpdateService;
 
-    @InjectMocks
     private TaskStatusService taskStatusService;
 
-    @Test
-    void executeTask_whenProgressUpdateIsRejected_shouldStopExecution() {
-        TaskRun run = new TaskRun(1L, UUID.randomUUID(), 2000L);
-
-        when(taskUpdateService.updateProgress(eq(run.id()), eq(run.executionId()), anyInt())).thenReturn(false);
-
-        taskStatusService.executeTask(run);
-
-        verify(taskUpdateService).updateProgress(eq(run.id()), eq(run.executionId()), anyInt());
-        verifyNoMoreInteractions(taskUpdateService);
+    @BeforeEach
+    void setUp() {
+        taskStatusService = new TaskStatusService(taskUpdateService, 60_000L, 120_000L);
     }
 
     @Test
@@ -76,19 +70,27 @@ class TaskStatusServiceTest {
     }
 
     @Test
-    void executeTask_whenUnexpectedExceptionOccurs_shouldSaveFailedResult() {
+    void executeTask_whenProgressUpdateIsRejected_shouldStopExecution() {
         TaskRun run = new TaskRun(1L, UUID.randomUUID(), 2000L);
-        String result = "Ошибка выполнения задачи";
 
-        when(taskUpdateService.updateProgress(run.id(), run.executionId(), 50))
-                .thenThrow(new IllegalStateException("Unexpected error"));
-        when(taskUpdateService.updateTaskStatus(run.id(), run.executionId(), TaskStatus.FAILED, 50, result))
-                .thenReturn(true);
+        when(taskUpdateService.updateProgress(run.id(), run.executionId(), 50)).thenReturn(false);
 
         taskStatusService.executeTask(run);
 
         verify(taskUpdateService).updateProgress(run.id(), run.executionId(), 50);
-        verify(taskUpdateService).updateTaskStatus(run.id(), run.executionId(), TaskStatus.FAILED, 50, result);
+        verifyNoMoreInteractions(taskUpdateService);
+    }
+
+    @Test
+    void executeTask_whenUnexpectedExceptionOccurs_shouldStopExecution() {
+        TaskRun run = new TaskRun(1L, UUID.randomUUID(), 2000L);
+
+        when(taskUpdateService.updateProgress(run.id(), run.executionId(), 50))
+                .thenThrow(new IllegalStateException("Unexpected error"));
+
+        taskStatusService.executeTask(run);
+
+        verify(taskUpdateService).updateProgress(run.id(), run.executionId(), 50);
         verifyNoMoreInteractions(taskUpdateService);
     }
 
@@ -106,20 +108,16 @@ class TaskStatusServiceTest {
     }
 
     @Test
-    void executeTask_whenThreadIsInterrupted_shouldSaveFailedResultAndRestoreInterruptFlag() {
+    void executeTask_whenThreadIsInterrupted_shouldStopExecutionAndRestoreInterruptFlag() {
         TaskRun run = new TaskRun(1L, UUID.randomUUID(), 2000L);
-        String result = "Выполнение прервано";
 
-        when(taskUpdateService.updateTaskStatus(run.id(), run.executionId(), TaskStatus.FAILED, 0, result))
-                .thenReturn(true);
         try {
             Thread.currentThread().interrupt();
 
             taskStatusService.executeTask(run);
 
             assertTrue(Thread.currentThread().isInterrupted());
-            verify(taskUpdateService).updateTaskStatus(run.id(), run.executionId(), TaskStatus.FAILED, 0, result);
-            verifyNoMoreInteractions(taskUpdateService);
+            verifyNoInteractions(taskUpdateService);
         } finally {
             Thread.interrupted();
         }
@@ -137,6 +135,70 @@ class TaskStatusServiceTest {
 
         verify(taskUpdateService).updateTaskStatus(run.id(), run.executionId(), TaskStatus.COMPLETED, 100, result);
         verifyNoMoreInteractions(taskUpdateService);
+    }
+
+    @Test
+    void executeTask_whenTaskIsRunning_shouldRenewLeaseIndependentlyOfProgress() {
+        taskStatusService = new TaskStatusService(taskUpdateService, 10L, 30_000L);
+
+        TaskRun run = new TaskRun(1L, UUID.randomUUID(), 200L);
+        String result = "Задача выполнена успешно";
+
+        when(taskUpdateService.updateLeaseUntil(run.id(), run.executionId())).thenReturn(true);
+        when(taskUpdateService.updateProgress(eq(run.id()), eq(run.executionId()), anyInt())).thenReturn(true);
+        when(taskUpdateService.updateTaskStatus(run.id(), run.executionId(), TaskStatus.COMPLETED, 100, result))
+                .thenReturn(true);
+
+        taskStatusService.executeTask(run);
+
+        verify(taskUpdateService, atLeast(4)).updateLeaseUntil(run.id(), run.executionId());
+        verify(taskUpdateService, times(3)).updateProgress(eq(run.id()), eq(run.executionId()), anyInt());
+        verify(taskUpdateService).updateTaskStatus(run.id(), run.executionId(), TaskStatus.COMPLETED, 100, result);
+        verifyNoMoreInteractions(taskUpdateService);
+    }
+
+    @Test
+    void executeTask_whenLeaseRenewalIsRejected_shouldStopExecution() {
+        taskStatusService = new TaskStatusService(taskUpdateService, 10L, 30_000L);
+
+        TaskRun run = new TaskRun(1L, UUID.randomUUID(), 200L);
+
+        when(taskUpdateService.updateLeaseUntil(run.id(), run.executionId())).thenReturn(false);
+
+        taskStatusService.executeTask(run);
+
+        verify(taskUpdateService).updateLeaseUntil(run.id(), run.executionId());
+        verifyNoMoreInteractions(taskUpdateService);
+    }
+
+    @Test
+    void executeTask_whenLeaseRenewalFails_shouldStopExecution() {
+        taskStatusService = new TaskStatusService(taskUpdateService, 10L, 30_000L);
+
+        TaskRun run = new TaskRun(1L, UUID.randomUUID(), 200L);
+
+        when(taskUpdateService.updateLeaseUntil(run.id(), run.executionId()))
+                .thenThrow(new DataAccessResourceFailureException("Database unavailable"));
+
+        taskStatusService.executeTask(run);
+
+        verify(taskUpdateService).updateLeaseUntil(run.id(), run.executionId());
+        verifyNoMoreInteractions(taskUpdateService);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "0, 30000",
+            "-1, 30000",
+            "5000, 5000",
+            "5001, 5000"
+    })
+    void constructor_whenHeartbeatIntervalIsInvalid_shouldThrowException(long heartbeatIntervalMs,
+                                                                         long leaseDurationMs) {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new TaskStatusService(taskUpdateService, heartbeatIntervalMs, leaseDurationMs)
+        );
     }
 
 }

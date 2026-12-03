@@ -29,7 +29,10 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
-@DataJpaTest(properties = "spring.datasource.hikari.connection-init-sql=SET lock_timeout = '5s'")
+@DataJpaTest(properties = {
+        "spring.datasource.hikari.connection-init-sql=SET lock_timeout = '5s'",
+        "task.processing.lease-duration-ms=30000"
+})
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Testcontainers
 @Import(TaskClaimService.class)
@@ -62,47 +65,53 @@ class TaskClaimServiceTest {
 
     @Test
     void claimNextTask_whenNewTasksExist_shouldClaimTaskWithLowestId() {
-        Task task1 = createNewTask("task 1", 1000L);
-        Task task2 = createNewTask("task 2", 900L);
+        Task firstTask = createNewTask("task 1", 1000L);
+        Task secondTask = createNewTask("task 2", 900L);
 
         TaskRun result = taskClaimService.claimNextTask().orElseThrow();
 
-        Task savedTask1 = taskRepository.findById(task1.getId()).orElseThrow();
-        Task savedTask2 = taskRepository.findById(task2.getId()).orElseThrow();
+        Task claimedTask = taskRepository.findById(firstTask.getId()).orElseThrow();
+        Task unclaimedTask = taskRepository.findById(secondTask.getId()).orElseThrow();
+
         assertAll(
-                () -> assertEquals(task1.getId(), result.id()),
-                () -> assertEquals(task1.getDuration(), result.duration()),
-                () -> assertEquals(TaskStatus.IN_PROGRESS, savedTask1.getStatus()),
-                () -> assertNotNull(savedTask1.getExecutionId()),
-                () -> assertEquals(savedTask1.getExecutionId(), result.executionId()),
-                () -> assertNotNull(savedTask1.getStartedAt()),
-                () -> assertNull(savedTask1.getFinishedAt()),
-                () -> assertEquals(0, savedTask1.getProgress()),
-                () -> assertNull(savedTask1.getResult()),
-                () -> assertEquals(TaskStatus.NEW, savedTask2.getStatus())
+                () -> assertEquals(firstTask.getId(), result.id()),
+                () -> assertEquals(firstTask.getDuration(), result.duration()),
+                () -> assertEquals(TaskStatus.IN_PROGRESS, claimedTask.getStatus()),
+                () -> assertNotNull(claimedTask.getExecutionId()),
+                () -> assertEquals(claimedTask.getExecutionId(), result.executionId()),
+                () -> assertNotNull(claimedTask.getStartedAt()),
+                () -> assertNull(claimedTask.getFinishedAt()),
+                () -> assertEquals(0, claimedTask.getProgress()),
+                () -> assertNull(claimedTask.getResult()),
+                () -> assertEquals(1, claimedTask.getAttempts()),
+                () -> assertEquals(claimedTask.getStartedAt().plusSeconds(30), claimedTask.getLeaseUntil()),
+                () -> assertEquals(TaskStatus.NEW, unclaimedTask.getStatus())
         );
     }
 
     @Test
     void claimNextTask_whenTwoWorkersClaimTwoTasks_shouldClaimDistinctTasks() throws Exception {
-        Task task1 = createNewTask("task 1", 1000L);
-        Task task2 = createNewTask("task 2", 900L);
+        Task firstTask = createNewTask("task 1", 1000L);
+        Task secondTask = createNewTask("task 2", 900L);
 
         List<TaskRun> results = claimConcurrently().stream()
                 .map(Optional::orElseThrow)
                 .toList();
 
-        Task savedTask1 = taskRepository.findById(task1.getId()).orElseThrow();
-        Task savedTask2 = taskRepository.findById(task2.getId()).orElseThrow();
+        Task firstClaimedTask = taskRepository.findById(firstTask.getId()).orElseThrow();
+        Task secondClaimedTask = taskRepository.findById(secondTask.getId()).orElseThrow();
+
         assertAll(
-                () -> assertEquals(TaskStatus.IN_PROGRESS, savedTask1.getStatus()),
-                () -> assertEquals(TaskStatus.IN_PROGRESS, savedTask2.getStatus()),
-                () -> assertNotNull(savedTask1.getExecutionId()),
-                () -> assertNotNull(savedTask2.getExecutionId()),
-                () -> assertNotEquals(savedTask1.getExecutionId(), savedTask2.getExecutionId()),
+                () -> assertEquals(TaskStatus.IN_PROGRESS, firstClaimedTask.getStatus()),
+                () -> assertEquals(TaskStatus.IN_PROGRESS, secondClaimedTask.getStatus()),
+                () -> assertNotNull(firstClaimedTask.getExecutionId()),
+                () -> assertNotNull(secondClaimedTask.getExecutionId()),
+                () -> assertNotEquals(firstClaimedTask.getExecutionId(), secondClaimedTask.getExecutionId()),
+                () -> assertEquals(1, firstClaimedTask.getAttempts()),
+                () -> assertEquals(1, secondClaimedTask.getAttempts()),
                 () -> assertThat(results).containsExactlyInAnyOrder(
-                        new TaskRun(savedTask1.getId(), savedTask1.getExecutionId(), savedTask1.getDuration()),
-                        new TaskRun(savedTask2.getId(), savedTask2.getExecutionId(), savedTask2.getDuration())
+                        new TaskRun(firstClaimedTask.getId(), firstClaimedTask.getExecutionId(), firstClaimedTask.getDuration()),
+                        new TaskRun(secondClaimedTask.getId(), secondClaimedTask.getExecutionId(), secondClaimedTask.getDuration())
                 )
         );
     }
@@ -113,12 +122,14 @@ class TaskClaimServiceTest {
 
         List<Optional<TaskRun>> results = claimConcurrently();
 
-        Task savedTask = taskRepository.findById(task.getId()).orElseThrow();
+        Task claimedTask = taskRepository.findById(task.getId()).orElseThrow();
+
         assertAll(
-                () -> assertEquals(TaskStatus.IN_PROGRESS, savedTask.getStatus()),
-                () -> assertNotNull(savedTask.getExecutionId()),
+                () -> assertEquals(TaskStatus.IN_PROGRESS, claimedTask.getStatus()),
+                () -> assertNotNull(claimedTask.getExecutionId()),
+                () -> assertEquals(1, claimedTask.getAttempts()),
                 () -> assertThat(results).containsExactlyInAnyOrder(
-                        Optional.of(new TaskRun(savedTask.getId(), savedTask.getExecutionId(), savedTask.getDuration())),
+                        Optional.of(new TaskRun(claimedTask.getId(), claimedTask.getExecutionId(), claimedTask.getDuration())),
                         Optional.empty()
                 )
         );
@@ -126,40 +137,106 @@ class TaskClaimServiceTest {
 
     @Test
     void claimNextTask_whenFirstTaskIsLocked_shouldSkipLockedTask() {
-        Task task1 = createNewTask("task 1", 1000L);
-        Task task2 = createNewTask("task 2", 900L);
+        Task firstTask = createNewTask("task 1", 1000L);
+        Task secondTask = createNewTask("task 2", 900L);
 
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 
         transactionTemplate.executeWithoutResult(status -> {
             Task lockedTask = taskRepository.findAndLockFirstNewTask().orElseThrow();
-            assertEquals(task1.getId(), lockedTask.getId());
+            assertEquals(firstTask.getId(), lockedTask.getId());
 
             TaskRun result = taskClaimService.claimNextTask().orElseThrow();
-            assertEquals(task2.getId(), result.id());
+            assertEquals(secondTask.getId(), result.id());
         });
 
-        Task savedTask1 = taskRepository.findById(task1.getId()).orElseThrow();
-        Task savedTask2 = taskRepository.findById(task2.getId()).orElseThrow();
+        Task unclaimedTask = taskRepository.findById(firstTask.getId()).orElseThrow();
+        Task claimedTask = taskRepository.findById(secondTask.getId()).orElseThrow();
 
         assertAll(
-                () -> assertEquals(TaskStatus.NEW, savedTask1.getStatus()),
-                () -> assertNull(savedTask1.getExecutionId()),
-                () -> assertEquals(TaskStatus.IN_PROGRESS, savedTask2.getStatus()),
-                () -> assertNotNull(savedTask2.getExecutionId())
+                () -> assertEquals(TaskStatus.NEW, unclaimedTask.getStatus()),
+                () -> assertNull(unclaimedTask.getExecutionId()),
+                () -> assertEquals(TaskStatus.IN_PROGRESS, claimedTask.getStatus()),
+                () -> assertNotNull(claimedTask.getExecutionId())
         );
     }
 
     @Test
     void claimNextTask_whenNoNewTasksExist_shouldReturnEmpty() {
-        Task task = createNewTask("task", 1000L);
+        Task completedTask = createNewTask("task", 1000L);
 
-        task.setStatus(TaskStatus.COMPLETED);
-        task.setProgress(100);
-        task.setFinishedAt(Instant.now());
-        taskRepository.save(task);
+        completedTask.setStatus(TaskStatus.COMPLETED);
+        completedTask.setProgress(100);
+        completedTask.setFinishedAt(taskRepository.currentTime());
+        completedTask.setAttempts(1);
+        taskRepository.save(completedTask);
 
         assertTrue(taskClaimService.claimNextTask().isEmpty());
+    }
+
+    @Test
+    void claimNextTask_whenFirstTaskIsDelayed_shouldClaimAvailableTask() {
+        Task delayedTask = createNewTask("delayed", 1000L);
+        delayedTask.setAttempts(1);
+        Instant nextRetryAt = taskRepository.currentTime().plusSeconds(3600);
+        delayedTask.setNextRetryAt(nextRetryAt);
+        taskRepository.save(delayedTask);
+
+        Task availableTask = createNewTask("available", 1000L);
+
+        TaskRun result = taskClaimService.claimNextTask().orElseThrow();
+
+        Task unchangedDelayedTask = taskRepository.findById(delayedTask.getId()).orElseThrow();
+        Task claimedTask = taskRepository.findById(availableTask.getId()).orElseThrow();
+
+        assertAll(
+                () -> assertEquals(availableTask.getId(), result.id()),
+                () -> assertEquals(TaskStatus.IN_PROGRESS, claimedTask.getStatus()),
+                () -> assertEquals(TaskStatus.NEW, unchangedDelayedTask.getStatus()),
+                () -> assertEquals(1, unchangedDelayedTask.getAttempts()),
+                () -> assertNull(unchangedDelayedTask.getExecutionId()),
+                () -> assertEquals(nextRetryAt, unchangedDelayedTask.getNextRetryAt())
+        );
+    }
+
+    @Test
+    void claimNextTask_whenRetryIsDueAndOneAttemptRemains_shouldClaimLastAttempt() {
+        Task retryTask = createNewTask("retry", 1000L);
+        int maxAttempts = retryTask.getMaxAttempts();
+        retryTask.setAttempts(maxAttempts - 1);
+        retryTask.setNextRetryAt(Instant.EPOCH);
+        taskRepository.save(retryTask);
+
+        TaskRun result = taskClaimService.claimNextTask().orElseThrow();
+
+        Task claimedTask = taskRepository.findById(retryTask.getId()).orElseThrow();
+
+        assertAll(
+                () -> assertEquals(retryTask.getId(), result.id()),
+                () -> assertEquals(TaskStatus.IN_PROGRESS, claimedTask.getStatus()),
+                () -> assertEquals(maxAttempts, claimedTask.getAttempts()),
+                () -> assertEquals(maxAttempts, claimedTask.getMaxAttempts()),
+                () -> assertNull(claimedTask.getNextRetryAt())
+        );
+    }
+
+    @Test
+    void claimNextTask_whenAttemptsAreExhausted_shouldReturnEmpty() {
+        Task exhaustedTask = createNewTask("exhausted", 1000L);
+        int maxAttempts = exhaustedTask.getMaxAttempts();
+        exhaustedTask.setAttempts(maxAttempts);
+        taskRepository.save(exhaustedTask);
+
+        assertTrue(taskClaimService.claimNextTask().isEmpty());
+
+        Task unchangedTask = taskRepository.findById(exhaustedTask.getId()).orElseThrow();
+
+        assertAll(
+                () -> assertEquals(TaskStatus.NEW, unchangedTask.getStatus()),
+                () -> assertEquals(maxAttempts, unchangedTask.getAttempts()),
+                () -> assertEquals(maxAttempts, unchangedTask.getMaxAttempts()),
+                () -> assertNull(unchangedTask.getExecutionId())
+        );
     }
 
     private List<Optional<TaskRun>> claimConcurrently() throws Exception {
@@ -186,6 +263,7 @@ class TaskClaimServiceTest {
         task.setStatus(TaskStatus.NEW);
         task.setName(name);
         task.setDuration(duration);
+        task.setMaxAttempts(5);
         return taskRepository.save(task);
     }
 

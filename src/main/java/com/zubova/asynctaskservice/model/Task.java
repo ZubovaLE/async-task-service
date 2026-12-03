@@ -54,4 +54,16 @@ public class Task {
     @Column(nullable = false)
     private Long version;
 
+    @Column(nullable = false)
+    private Integer attempts = 0;
+
+    @Column(name = "max_attempts", nullable = false, updatable = false)
+    private Integer maxAttempts;
+
+    @Column(name = "lease_until")
+    private Instant leaseUntil;
+
+    @Column(name = "next_retry_at")
+    private Instant nextRetryAt;
+
 }

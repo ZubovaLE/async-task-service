@@ -5,6 +5,7 @@ import com.zubova.asynctaskservice.exception.InvalidTaskMessageException;
 import com.zubova.asynctaskservice.model.Task;
 import com.zubova.asynctaskservice.repository.TaskRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,10 +15,13 @@ public class TaskRegistrationService {
 
     private final TaskRepository taskRepository;
 
+    @Value("${task.processing.max-attempts:5}")
+    private int maxAttempts;
+
     @Transactional
     public void register(TaskRequestDTO dto) {
         String normalizedName = dto.name().strip();
-        int inserted = taskRepository.insertIfAbsent(dto.eventId(), normalizedName, dto.duration());
+        int inserted = taskRepository.insertIfAbsent(dto.eventId(), normalizedName, dto.duration(), maxAttempts);
 
         if (inserted == 0) {
             Task existing = taskRepository.findByEventId(dto.eventId())

@@ -2,32 +2,60 @@ package com.zubova.asynctaskservice.service;
 
 import com.zubova.asynctaskservice.model.TaskRun;
 import com.zubova.asynctaskservice.model.TaskStatus;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.TransactionException;
+
+import java.util.concurrent.TimeUnit;
 
 @Service
 @Slf4j
-@RequiredArgsConstructor
 public class TaskStatusService {
 
     private static final int PROGRESS_UPDATE_STEP = 25;
     private final TaskUpdateService taskUpdateService;
+    private final long heartbeatIntervalMs;
+
+    public TaskStatusService(TaskUpdateService taskUpdateService,
+                             @Value("${task.processing.heartbeat-interval-ms:5000}") long heartbeatIntervalMs,
+                             @Value("${task.processing.lease-duration-ms:30000}") long leaseDurationMs) {
+        if (heartbeatIntervalMs <= 0 || heartbeatIntervalMs >= leaseDurationMs) {
+            throw new IllegalArgumentException("Интервал heartbeat должен быть положительным и меньше срока владения");
+        }
+        this.taskUpdateService = taskUpdateService;
+        this.heartbeatIntervalMs = heartbeatIntervalMs;
+    }
 
     public void executeTask(TaskRun run) {
         long elapsed = 0;
-        int progress = 0;
         int lastSavedProgress = 0;
+
+        long heartbeatIntervalNanos = TimeUnit.MILLISECONDS.toNanos(heartbeatIntervalMs);
+        long lastHeartbeat = System.nanoTime();
 
         try {
             while (elapsed < run.duration()) {
-                long step = Math.min(1000L, run.duration() - elapsed);
+                long step = Math.min(1000L, Math.min(heartbeatIntervalMs, run.duration() - elapsed));
                 Thread.sleep(step);
                 elapsed += step;
-                progress = Math.min(99, (int) ((double) elapsed / run.duration() * 100));
-                if (elapsed < run.duration() && progress - lastSavedProgress >= PROGRESS_UPDATE_STEP) {
+
+                if (elapsed == run.duration()) {
+                    break;
+                }
+
+                long now = System.nanoTime();
+
+                if (now - lastHeartbeat >= heartbeatIntervalNanos) {
+                    if (!taskUpdateService.updateLeaseUntil(run.id(), run.executionId())) {
+                        log.warn("Не удалось продлить владение попыткой {} задачи {}", run.executionId(), run.id());
+                        return;
+                    }
+                    lastHeartbeat = now;
+                }
+
+                int progress = Math.min(99, (int) ((double) elapsed / run.duration() * 100));
+
+                if (progress - lastSavedProgress >= PROGRESS_UPDATE_STEP) {
                     if (!taskUpdateService.updateProgress(run.id(), run.executionId(), progress)) {
                         log.warn("Попытка {} задачи {} больше не активна", run.executionId(), run.id());
                         return;
@@ -35,35 +63,17 @@ public class TaskStatusService {
                     lastSavedProgress = progress;
                 }
             }
-        } catch (InterruptedException e) {
-            log.info("Выполнение задачи {} прервано", run.id());
-            try {
-                saveFinal(run, TaskStatus.FAILED, progress, "Выполнение прервано");
-            } finally {
-                Thread.currentThread().interrupt();
-            }
-            return;
-        } catch (DataAccessException | TransactionException e) {
-            log.error("Не удалось сохранить промежуточное состояние задачи {}", run.id(), e);
-            return;
-        } catch (RuntimeException e) {
-            log.error("Ошибка выполнения задачи {}", run.id(), e);
-            saveFinal(run, TaskStatus.FAILED, progress, "Ошибка выполнения задачи");
-            return;
-        }
-        saveFinal(run, TaskStatus.COMPLETED, 100, "Задача выполнена успешно");
-    }
 
-    private void saveFinal(TaskRun run, TaskStatus status, int progress, String result) {
-        try {
-            boolean updated = taskUpdateService.updateTaskStatus(run.id(), run.executionId(), status, progress, result);
-            if (!updated) {
-                log.warn("Финальный результат старой попытки {} задачи {} отклонен",
-                        run.executionId(), run.id());
+            if (!taskUpdateService.updateTaskStatus(
+                    run.id(), run.executionId(), TaskStatus.COMPLETED, 100, "Задача выполнена успешно"
+            )) {
+                log.warn("Финальный результат попытки {} задачи {} отклонен", run.executionId(), run.id());
             }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.info("Выполнение задачи {} прервано", run.id());
         } catch (RuntimeException e) {
-            log.error("Не удалось сохранить финальное состояние задачи {}",
-                    run.id(), e);
+            log.error("Ошибка выполнения попытки {} задачи {}", run.executionId(), run.id(), e);
         }
     }
 
