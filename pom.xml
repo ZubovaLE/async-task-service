@@ -23,6 +23,7 @@
         <postgresql.version>42.7.13</postgresql.version>
         <jackson-bom.version>2.21.7</jackson-bom.version>
         <hibernate-validator.version>8.0.6.Final</hibernate-validator.version>
+        <tomcat.version>10.1.62</tomcat.version>
     </properties>
 
     <dependencies>
@@ -111,6 +112,11 @@
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-compress</artifactId>
                 <version>1.28.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.xerial.snappy</groupId>
+                <artifactId>snappy-java</artifactId>
+                <version>1.1.10.12</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
