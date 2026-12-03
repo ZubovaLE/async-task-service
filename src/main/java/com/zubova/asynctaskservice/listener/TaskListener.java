@@ -1,7 +1,8 @@
-package com.zubova.asynctaskservice.service;
+package com.zubova.asynctaskservice.listener;
 
 import com.zubova.asynctaskservice.dto.TaskRequestDTO;
 import com.zubova.asynctaskservice.exception.InvalidTaskMessageException;
+import com.zubova.asynctaskservice.service.TaskRegistrationService;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
