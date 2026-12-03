@@ -1,5 +1,32 @@
 services:
 
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:?required}
+      DB_USERNAME: ${POSTGRES_USER:?required}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?required}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      WORKER_POOL_SIZE: "${WORKER_POOL_SIZE:-4}"
+      TASK_MAX_ATTEMPTS: "${TASK_MAX_ATTEMPTS:-5}"
+      KAFKA_TOPIC: tasks
+    ports:
+      - target: 8080
+        host_ip: 127.0.0.1
+    networks:
+      - app-network
+    restart: unless-stopped
+    stop_grace_period: 75s
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -44,7 +71,7 @@ services:
     networks:
       - app-network
     healthcheck:
-      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:29092 --list"]
+      test: [ "CMD-SHELL", "kafka-topics --bootstrap-server localhost:29092 --list" ]
       interval: 10s
       timeout: 10s
       retries: 10
@@ -55,7 +82,7 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-    entrypoint: ["/bin/bash", "-ec"]
+    entrypoint: [ "/bin/bash", "-ec" ]
     command:
       - |
         kafka-topics --bootstrap-server kafka:29092 --create --if-not-exists --topic tasks --partitions 3 --replication-factor 1
