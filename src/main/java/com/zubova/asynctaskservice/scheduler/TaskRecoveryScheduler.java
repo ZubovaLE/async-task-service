@@ -1,5 +1,6 @@
-package com.zubova.asynctaskservice.service;
+package com.zubova.asynctaskservice.scheduler;
 
+import com.zubova.asynctaskservice.service.TaskRecoveryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
