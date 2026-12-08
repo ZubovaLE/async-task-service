@@ -1,6 +1,7 @@
 package com.zubova.asynctaskservice.repository;
 
 import com.zubova.asynctaskservice.model.Task;
+import com.zubova.asynctaskservice.model.TaskStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -8,6 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.Optional;
@@ -187,5 +189,39 @@ public interface TaskRepository extends JpaRepository<Task, Long> {
             @Param("result") String result,
             @Param("retryDelayMs") long retryDelayMs
     );
+
+    @Transactional(readOnly = true, timeout = 5)
+    long countByStatus(TaskStatus status);
+
+    @Transactional(readOnly = true, timeout = 5)
+    @Query(value = """
+            SELECT CAST(COALESCE(EXTRACT(EPOCH FROM (
+                CURRENT_TIMESTAMP - MIN(GREATEST(created_at, COALESCE(next_retry_at, created_at)))
+            )), 0) AS double precision)
+            FROM tasks
+            WHERE status = 'NEW'
+              AND (next_retry_at IS NULL OR next_retry_at <= CURRENT_TIMESTAMP)
+              AND attempts < max_attempts
+            """, nativeQuery = true)
+    double findOldestReadyTaskAge();
+
+    @Transactional(readOnly = true, timeout = 5)
+    @Query(value = """
+            SELECT CAST(COALESCE(EXTRACT(EPOCH FROM (
+                CURRENT_TIMESTAMP - MIN(created_at)
+            )), 0) AS double precision)
+            FROM tasks
+            WHERE status IN ('NEW', 'IN_PROGRESS')
+            """, nativeQuery = true)
+    double findOldestUnfinishedTaskAge();
+
+    @Transactional(readOnly = true, timeout = 5)
+    @Query(value = """
+            SELECT COUNT(*)
+            FROM tasks
+            WHERE status = 'IN_PROGRESS'
+              AND lease_until <= CURRENT_TIMESTAMP
+            """, nativeQuery = true)
+    long countExpiredTasks();
 
 }

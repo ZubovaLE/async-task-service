@@ -1,9 +1,12 @@
 package com.zubova.asynctaskservice.service;
 
+import com.zubova.asynctaskservice.metrics.TaskMetrics;
 import com.zubova.asynctaskservice.model.Task;
 import com.zubova.asynctaskservice.model.TaskRun;
 import com.zubova.asynctaskservice.model.TaskStatus;
 import com.zubova.asynctaskservice.repository.TaskRepository;
+import com.zubova.asynctaskservice.scheduler.TaskRecoveryScheduler;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -225,6 +228,26 @@ class TaskRecoveryServiceTest {
                 () -> assertEquals(2, completedTask.getAttempts()),
                 () -> assertEquals("Новый результат", completedTask.getResult())
         );
+    }
+
+    @Test
+    void recover_whenSchedulerProcessesExpiredTasks_shouldCountEachTaskOnce() {
+        createRunningTask(1, Instant.EPOCH);
+        createRunningTask(5, Instant.EPOCH);
+        createRunningTask(1, taskRepository.currentTime().plusSeconds(3600));
+
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        try {
+            TaskRecoveryScheduler scheduler = new TaskRecoveryScheduler(taskRecoveryService, new TaskMetrics(registry));
+
+            scheduler.recover();
+            assertEquals(2.0, registry.get("task.recovered").counter().count());
+
+            scheduler.recover();
+            assertEquals(2.0, registry.get("task.recovered").counter().count());
+        } finally {
+            registry.close();
+        }
     }
 
     private Task createRunningTask(int attempts, Instant leaseUntil) {

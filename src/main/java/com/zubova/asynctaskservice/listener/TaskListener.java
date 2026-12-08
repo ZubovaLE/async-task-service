@@ -7,13 +7,16 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.MDC;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 import java.util.Set;
 
 @Component
+@Slf4j
 @RequiredArgsConstructor
 public class TaskListener {
 
@@ -39,7 +42,11 @@ public class TaskListener {
             throw new InvalidTaskMessageException("Ключ Kafka не совпадает с eventId");
         }
 
-        taskRegistrationService.register(dto);
+        try (MDC.MDCCloseable context  = MDC.putCloseable("eventId", dto.eventId().toString())) {
+            taskRegistrationService.register(dto);
+            log.info("Регистрация события обработана");
+        }
+
     }
 
 }

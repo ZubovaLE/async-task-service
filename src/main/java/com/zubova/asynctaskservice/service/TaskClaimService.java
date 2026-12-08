@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +28,14 @@ public class TaskClaimService {
         return taskRepository.findAndLockFirstNewTask()
                 .map(task -> {
                     Instant now = taskRepository.currentTime();
+                    Instant readyAt = task.getCreatedAt();
+                    if (task.getNextRetryAt() != null && task.getNextRetryAt().isAfter(readyAt)) {
+                        readyAt = task.getNextRetryAt();
+                    }
+                    Duration queueWaitDuration = Duration.between(readyAt, now);
+                    if (queueWaitDuration.isNegative()) {
+                        queueWaitDuration = Duration.ZERO;
+                    }
 
                     task.setStatus(TaskStatus.IN_PROGRESS);
                     task.setExecutionId(UUID.randomUUID());
@@ -39,7 +48,8 @@ public class TaskClaimService {
                     task.setNextRetryAt(null);
                     taskRepository.saveAndFlush(task);
 
-                    return new TaskRun(task.getId(), task.getExecutionId(), task.getDuration());
+                    return new TaskRun(task.getId(), task.getEventId(), task.getExecutionId(), task.getDuration(),
+                            queueWaitDuration);
                 });
     }
 

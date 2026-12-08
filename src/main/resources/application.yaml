@@ -8,7 +8,7 @@ spring:
     password: ${DB_PASSWORD}
     hikari:
       maximum-pool-size: 10
-      connection-timeout: 20000
+      connection-timeout: 5000
       pool-name: AsyncTaskPool
 
   jpa:
@@ -39,7 +39,26 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,metrics
+        include: health,metrics,prometheus
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include:
+            - readinessState
+            - db
+  metrics:
+    distribution:
+      percentiles-histogram:
+        task.execution.duration: true
+        task.queue.wait.duration: true
+      maximum-expected-value:
+        task.execution.duration: 2m
+        task.queue.wait.duration: 10m
+
+logging:
+  pattern:
+    level: "%5p [eventId=%X{eventId} taskId=%X{taskId} executionId=%X{executionId}]"

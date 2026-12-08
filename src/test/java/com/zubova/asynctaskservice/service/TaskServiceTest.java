@@ -9,6 +9,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -55,8 +56,8 @@ class TaskServiceTest {
     void processTask_whenTasksExist_shouldExecuteTasksUntilQueueIsEmpty() throws InterruptedException {
         initializeTaskService(1);
 
-        TaskRun first = new TaskRun(1L, UUID.randomUUID(), 1000L);
-        TaskRun second = new TaskRun(2L, UUID.randomUUID(), 1000L);
+        TaskRun first = new TaskRun(1L, UUID.randomUUID(), UUID.randomUUID(), 1000L, Duration.ofSeconds(2));
+        TaskRun second = new TaskRun(2L, UUID.randomUUID(), UUID.randomUUID(), 1000L, Duration.ofSeconds(2));
 
         when(taskClaimService.claimNextTask())
                 .thenReturn(Optional.of(first))
@@ -81,8 +82,8 @@ class TaskServiceTest {
     void processTask_whenAllWorkersAreBusy_shouldNotClaimAdditionalTasks() throws InterruptedException {
         initializeTaskService(2);
 
-        TaskRun first = new TaskRun(1L, UUID.randomUUID(), 1000L);
-        TaskRun second = new TaskRun(2L, UUID.randomUUID(), 1000L);
+        TaskRun first = new TaskRun(1L, UUID.randomUUID(), UUID.randomUUID(), 1000L, Duration.ofSeconds(2));
+        TaskRun second = new TaskRun(2L, UUID.randomUUID(), UUID.randomUUID(), 1000L, Duration.ofSeconds(2));
 
         CountDownLatch started = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
@@ -122,7 +123,7 @@ class TaskServiceTest {
     void shutdown_whenTaskIsRunning_shouldWaitForCompletionAndStopClaiming() throws Exception {
         initializeTaskService(1);
 
-        TaskRun run = new TaskRun(1L, UUID.randomUUID(), 1000L);
+        TaskRun run = new TaskRun(1L, UUID.randomUUID(), UUID.randomUUID(), 1000L, Duration.ofSeconds(2));
 
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
