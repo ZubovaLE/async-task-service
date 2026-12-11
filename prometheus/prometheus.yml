@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+
+scrape_configs:
+  - job_name: async-task-service
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names:
+          - app
+        type: A
+        port: 8080
+        refresh_interval: 15s
