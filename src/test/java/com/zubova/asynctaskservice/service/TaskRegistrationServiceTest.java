@@ -118,13 +118,15 @@ class TaskRegistrationServiceTest {
     void register_whenNormalizedNameMatches_shouldNotDuplicateTask() {
         UUID eventId = UUID.randomUUID();
 
-        TaskRequestDTO request1 = new TaskRequestDTO(eventId, "task", 1000L);
-        taskRegistrationService.register(request1);
+        taskRegistrationService.register(new TaskRequestDTO(eventId, "  task ", 1000L));
+        taskRegistrationService.register(new TaskRequestDTO(eventId, "task", 1000L));
 
-        TaskRequestDTO request2 = new TaskRequestDTO(eventId, "  task ", 1000L);
-        taskRegistrationService.register(request2);
+        Task task = taskRepository.findByEventId(eventId).orElseThrow();
 
-        assertEquals(1L, taskRepository.count());
+        assertAll(
+                () -> assertEquals("task", task.getName()),
+                () -> assertEquals(1L, taskRepository.count())
+        );
     }
 
     @Test
