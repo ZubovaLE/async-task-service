@@ -18,7 +18,7 @@ public class TaskRegistrationService {
     @Value("${task.processing.max-attempts:5}")
     private int maxAttempts;
 
-    @Transactional
+    @Transactional(timeout = 5)
     public void register(TaskRequestDTO dto) {
         String normalizedName = dto.name().strip();
         int inserted = taskRepository.insertIfAbsent(dto.eventId(), normalizedName, dto.duration(), maxAttempts);
