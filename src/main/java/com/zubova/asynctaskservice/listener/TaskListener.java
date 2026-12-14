@@ -42,7 +42,7 @@ public class TaskListener {
             throw new InvalidTaskMessageException("Ключ Kafka не совпадает с eventId");
         }
 
-        try (MDC.MDCCloseable context  = MDC.putCloseable("eventId", dto.eventId().toString())) {
+        try (MDC.MDCCloseable context = MDC.putCloseable("eventId", dto.eventId().toString())) {
             taskRegistrationService.register(dto);
             log.info("Регистрация события обработана");
         }

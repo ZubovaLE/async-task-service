@@ -16,13 +16,13 @@ public class TaskQueryService {
 
     private final TaskRepository taskRepository;
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, timeout = 5)
     public TaskResponseDTO findById(Long id) {
         Task task = taskRepository.findById(id).orElseThrow(() -> new TaskNotFoundException(id));
         return toResponse(task);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, timeout = 5)
     public TaskResponseDTO findByEventId(UUID eventId) {
         Task task = taskRepository.findByEventId(eventId).orElseThrow(() -> new TaskNotFoundException(eventId));
         return toResponse(task);
