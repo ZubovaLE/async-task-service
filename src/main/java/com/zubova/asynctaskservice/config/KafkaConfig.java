@@ -11,6 +11,7 @@ import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.Serializer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
+import org.hibernate.TransactionException;
 import org.hibernate.exception.JDBCConnectionException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -151,6 +152,7 @@ public class KafkaConfig {
         delegates.put(TransientDataAccessException.class, databaseHandler);
         delegates.put(JDBCConnectionException.class, databaseHandler);
         delegates.put(SQLTransientConnectionException.class, databaseHandler);
+        delegates.put(TransactionException.class, databaseHandler);
 
         handler.setErrorHandlers(delegates);
 
